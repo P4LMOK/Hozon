@@ -7,7 +7,8 @@ on:
     paths:
       - 'plugins/**'
       - 'public/**'
-      - 'scripts/publish-plugins.sh'
+      - 'src/**'
+      - 'scripts/**'
       - '.github/workflows/publish-hozon.yml'
   workflow_dispatch:
 
@@ -32,14 +33,15 @@ jobs:
         with:
           node-version: '24'
 
+      # MOD HOZON: tanpa --omit=dev karena esbuild/cheerio/dayjs/htmlparser2 ada di devDependencies
       - name: Install Dependencies
-        run: npm ci --omit=dev --ignore-scripts
+        run: npm ci --ignore-scripts
 
       - name: Configure Git
         run: |
           git config user.name "github-actions[bot]"
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
 
-      - name: Publish Plugins ke branch plugins/v3.0.0 (tanpa Artifacts)
-        run: npm run publish:plugins 2>> $GITHUB_STEP_SUMMARY
+      - name: Publish Plugins + runtime ke branch plugins/v3.0.0 (tanpa Artifacts)
+        run: bash ./scripts/publish-hozon.sh 2>> $GITHUB_STEP_SUMMARY
         shell: bash
