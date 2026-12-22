@@ -1,0 +1,49 @@
+name: Bersihkan berkas sekali pakai
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "true = hanya tampilkan daftar, false = hapus sungguhan"
+        required: true
+        default: "true"
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    name: Hapus berkas upstream yang tidak dipakai
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Daftar dan hapus berkas
+        env:
+          DRY: ${{ github.event.inputs.dry_run }}
+        run: |
+          # 1) semua isi .github KECUALI folder workflows (berkas workflow tidak boleh diubah oleh token bawaan)
+          git ls-files .github | grep -v '^\.github/workflows/' > /tmp/delete.txt || true
+          # 2) berkas pengelola upstream di akar
+          for f in CONTRIBUTING.md CODE_OF_CONDUCT.md; do
+            if git ls-files --error-unmatch "$f" > /dev/null 2>&1; then echo "$f" >> /tmp/delete.txt; fi
+          done
+          # 3) skrip uji dan skrip publikasi lama (publikasi Hozon memakai scripts/publish-hozon.sh)
+          git ls-files scripts | grep -E '^scripts/(.*\.test\.js|publish-plugins\.ps1|publish-plugins\.sh|test-royalroad\.js)$' >> /tmp/delete.txt || true
+          sort -u /tmp/delete.txt -o /tmp/delete.txt
+          echo "Berkas yang masuk daftar hapus: $(wc -l < /tmp/delete.txt)"
+          cat /tmp/delete.txt
+          if [ ! -s /tmp/delete.txt ]; then echo "Tidak ada yang perlu dihapus."; exit 0; fi
+          if [ "$DRY" = "false" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+            xargs -d '\n' git rm -q -- < /tmp/delete.txt
+            git commit -q -m "chore: hapus berkas upstream yang tidak dipakai"
+            git push origin HEAD
+            echo "SELESAI: berkas dihapus dan di-push."
+          else
+            echo "DRY RUN: tidak ada yang dihapus."
+          fi
+        shell: bash
