@@ -67,8 +67,43 @@ function stubProtobuf() {
   };
 }
 
+
+/**
+ * Menandai sumber 18+ di indeks (.dist/plugins.json dan .dist/plugins.min.json) dengan "nsfw": true,
+ * berdasarkan daftar id di scripts/nsfw.json (berkas JSON: ["id1", "id2", ...]).
+ * Aplikasi menyembunyikan sumber bertanda nsfw secara bawaan.
+ */
+async function tagNsfw() {
+  let ids;
+  try {
+    ids = new Set(JSON.parse(await fs.readFile(path.join(ROOT, 'scripts', 'nsfw.json'), 'utf8')).map(x => (typeof x === 'string' ? x : x.id)));
+  } catch {
+    log('- ℹ️ scripts/nsfw.json tidak ada atau tidak terbaca; tidak ada penanda 18+');
+    return;
+  }
+  let tagged = 0;
+  const unknown = new Set(ids);
+  for (const [file, indent] of [['plugins.json', '\t'], ['plugins.min.json', undefined]]) {
+    const target = path.join(DIST, file);
+    try {
+      const list = JSON.parse(await fs.readFile(target, 'utf8'));
+      let count = 0;
+      for (const item of list) {
+        if (ids.has(item.id)) { item.nsfw = true; count++; unknown.delete(item.id); }
+        else if (item.nsfw) delete item.nsfw;
+      }
+      await fs.writeFile(target, JSON.stringify(list, null, indent) + (indent ? '\n' : ''));
+      tagged = Math.max(tagged, count);
+    } catch (e) {
+      log(`- ⚠️ gagal menandai 18+ di ${file}: ${e && e.message}`);
+    }
+  }
+  log(`- Penanda 18+ di indeks: ${tagged} sumber` + (unknown.size ? ` (id tidak ditemukan: ${[...unknown].join(', ')})` : ''));
+}
+
 async function main() {
   await fs.mkdir(DIST, { recursive: true });
+  await tagNsfw();
   const compiledFiles = await walk(COMPILED);
 
   // 1) pindai require() di semua plugin hasil kompilasi
