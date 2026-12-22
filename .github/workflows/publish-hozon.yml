@@ -42,6 +42,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
 
-      - name: Publish Plugins + runtime ke branch plugins/v3.0.0 (tanpa Artifacts)
+      - name: Publish plugins dan runtime ke branch dist (tanpa Artifacts)
         run: bash ./scripts/publish-hozon.sh 2>> $GITHUB_STEP_SUMMARY
         shell: bash
