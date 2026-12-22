@@ -1,3 +1,5 @@
+<p align="center"><img src="hozon-logo.png" alt="保存 Hozon" width="480"></p>
+
 # 保存 Hozon
 
 A plugin repository of novel sources for **LN-mihon**. A plugin is a small JavaScript file that teaches the app how to read
@@ -9,7 +11,12 @@ one novel website: popular list, search, novel details with the chapter list, an
 - `plugins/<language>/`: plugin source code, grouped by language.
 - `plugins/multisrc/`: templates for sites that run on the same engine (one template, many sites).
 - `scripts/`: the index builder and the plugin runtime builder.
-- Branch `plugins/v3.0.0`: the build output that the app reads (`.dist/plugins.min.json`, `.dist/runtime.js`, and the compiled plugins).
+- Branch `dist`: the build output that the app reads (`.dist/plugins.min.json`, `.dist/runtime.js`, and the compiled plugins).
+
+## Index address
+`https://raw.githubusercontent.com/P4LMOK/Hozon/dist/.dist/plugins.min.json`
+
+Sources marked `"nsfw": true` in the index are intended for adult audiences and are hidden by default in the app.
 
 ## Plugin status
 Plugins are tested automatically from inside the app (popular list, novel details, chapter). Some sites use bot protection
