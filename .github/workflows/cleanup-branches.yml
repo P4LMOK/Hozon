@@ -1,0 +1,39 @@
+name: Bersihkan branch sekali pakai
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "true = hanya tampilkan daftar, false = hapus sungguhan"
+        required: true
+        default: "true"
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    name: Hapus branch yang tidak dipakai
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Daftar dan hapus branch
+        env:
+          DRY: ${{ github.event.inputs.dry_run }}
+        run: |
+          KEEP_REGEX='^(master|plugins/v3\.0\.0)$'
+          git ls-remote --heads origin | awk '{print $2}' | sed 's#^refs/heads/##' | sort > /tmp/branches.txt
+          echo "Total branch di remote: $(wc -l < /tmp/branches.txt)"
+          while read -r b; do
+            if echo "$b" | grep -Eq "$KEEP_REGEX"; then
+              echo "SIMPAN  $b"
+            elif [ "$DRY" = "false" ]; then
+              git push origin --delete "$b" && echo "DIHAPUS $b" || echo "GAGAL   $b"
+            else
+              echo "AKAN DIHAPUS $b"
+            fi
+          done < /tmp/branches.txt
+        shell: bash
