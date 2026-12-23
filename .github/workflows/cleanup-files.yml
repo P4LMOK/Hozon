@@ -1,0 +1,70 @@
+name: Bersihkan berkas sekali pakai
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "true = hanya tampilkan daftar, false = hapus, uji build, lalu push jika lolos"
+        required: true
+        default: "true"
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    name: Hapus berkas upstream yang tidak dipakai
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24'
+
+      - name: Susun daftar hapus
+        run: |
+          : > /tmp/delete.txt
+          # folder pengelola upstream (berkas workflow tidak boleh diubah oleh token bawaan, jadi dikecualikan)
+          git ls-files .github | grep -v '^\.github/workflows/' >> /tmp/delete.txt || true
+          git ls-files .husky >> /tmp/delete.txt || true
+          # berkas akar: antarmuka pengembang (vite/react), alat lint/format, panduan kontributor, pnpm
+          for f in CONTRIBUTING.md CODE_OF_CONDUCT.md AGENTS.md CODING_STANDARDS.md .env.template .prettierignore .prettierrc.js eslint.config.js index.html pnpm-lock.yaml pnpm-workspace.yaml vite.config.ts proxy.ts webviewProxy.ts cdpClient.ts components.json; do
+            if git ls-files --error-unmatch "$f" > /dev/null 2>&1; then echo "$f" >> /tmp/delete.txt; fi
+          done
+          # skrip uji, skrip publikasi lama, dan alat bantu yang tidak dipakai publikasi Hozon
+          git ls-files scripts | grep -E '^scripts/(.*\.test\.js|publish-plugins\.ps1|publish-plugins\.sh|test-royalroad\.js|check-plugin-sites\.js|download-plugin-icons\.js|copy-legacy-plugin-path\.js)$' >> /tmp/delete.txt || true
+          # src: simpan hanya libs dan types (dipakai build); sisanya antarmuka pengembang
+          git ls-files src | grep -Ev '^src/(libs|types)/' >> /tmp/delete.txt || true
+          sort -u /tmp/delete.txt -o /tmp/delete.txt
+          echo "Berkas yang masuk daftar hapus: $(wc -l < /tmp/delete.txt)"
+          head -300 /tmp/delete.txt
+          if [ "$(wc -l < /tmp/delete.txt)" -gt 300 ]; then echo "... dan $(( $(wc -l < /tmp/delete.txt) - 300 )) lagi"; fi
+        shell: bash
+
+      - name: Hapus lalu uji build (hanya jika dry_run = false)
+        if: github.event.inputs.dry_run == 'false'
+        run: |
+          set -e
+          xargs -d '\n' git rm -q -- < /tmp/delete.txt
+          npm ci --ignore-scripts
+          npm run clean:multisrc || true
+          npm run build:multisrc
+          npx tsc --project tsconfig.production.json || true
+          npm run build:manifest
+          node scripts/build-runtime.mjs
+          node -e "const r=JSON.parse(require('fs').readFileSync('.dist/runtime-report.json','utf8')); console.log('plugin', r.plugins, 'dimuat', r.loaded); if (r.plugins < 350 || r.loaded < r.plugins) { console.error('UJI BUILD GAGAL: jumlah plugin atau yang dimuat kurang'); process.exit(1); }"
+        shell: bash
+
+      - name: Commit dan push (hanya jika uji build lolos)
+        if: github.event.inputs.dry_run == 'false'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git commit -q -m "chore: hapus berkas upstream yang tidak dipakai"
+          git push origin HEAD
+          echo "SELESAI: berkas dihapus dan di-push. Jalankan Publish Hozon secara manual."
+        shell: bash
