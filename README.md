@@ -1,4 +1,9 @@
-<p align="center"><img src="hozon-logo.png" alt="保存 Hozon" width="480"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="hozon-logo-transparent.png">
+    <img src="hozon-logo.png" alt="保存 Hozon" width="480">
+  </picture>
+</p>
 
 # 保存 Hozon
 
