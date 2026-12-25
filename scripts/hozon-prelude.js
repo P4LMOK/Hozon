@@ -1,22 +1,22 @@
 /*
- * MOD HOZON: runtime plugin novel untuk mesin JS di LN-mihon (QuickJS).
- * Berkas ini dijalankan SEBELUM plugin dimuat. Ia menyediakan fungsi global yang
- * dipakai plugin gaya LNReader (fetch, URL, Headers, TextDecoder, Buffer, dll.)
- * dan Promise sinkron (supaya tidak butuh pemompa job bawaan QuickJS).
- * Jembatan ke aplikasi: objek global `__host` (diisi oleh Kotlin), berisi:
- *   fetch(reqJson): String     -> JSON {status,statusText,url,headers:[[k,v]],bodyId} atau {error,kind}
+ * MOD HOZON: novel plugin runtime for the JS engine in LN-mihon (QuickJS).
+ * This file runs BEFORE a plugin is loaded. It provides the globals that LNReader-style
+ * plugins expect (fetch, URL, Headers, TextDecoder, Buffer, ...) and a synchronous Promise
+ * (so QuickJS's own job pump is not needed).
+ * Bridge to the app: the global object `__host` (filled in by Kotlin) exposes:
+ *   fetch(reqJson): String     -> JSON {status,statusText,url,headers:[[k,v]],bodyId} or {error,kind}
  *   bodyText(id, charset): String
  *   bodyBase64(id): String
- *   decode(base64, charset): String   (cadangan)
+ *   decode(base64, charset): String   (fallback)
  *   log(level, message)
  *   sleep(ms)
- * Tidak memakai async/await di sini (disengaja).
+ * No async/await is used in this file (on purpose).
  */
 (function (global) {
   'use strict';
   var HOST = global.__host || {};
 
-  // ---------------------------------------------------------------- Promise sinkron
+  // ---------------------------------------------------------------- synchronous Promise
   var queue = [];
   var timers = [];
   var timerSeq = 1;
@@ -28,10 +28,10 @@
       while (queue.length) {
         var job = queue.shift();
         job();
-        if (++guard > 20000000) throw new Error('Antrean Promise tak berujung');
+        if (++guard > 20000000) throw new Error('Promise queue never ends');
       }
       if (!timers.length) break;
-      // jalankan timer terdekat (tidur sungguhan secukupnya, maks 10 detik)
+      // run the nearest timer (really sleeps, at most 10 seconds)
       timers.sort(function (a, b) { return a.due - b.due || a.id - b.id; });
       var t = timers.shift();
       var wait = t.due - Date.now();
@@ -41,7 +41,7 @@
   }
 
   function SyncPromise(executor) {
-    if (!(this instanceof SyncPromise)) throw new TypeError('Promise harus dipanggil dengan new');
+    if (!(this instanceof SyncPromise)) throw new TypeError('Promise must be called with new');
     this._s = 0; this._v = undefined; this._h = [];
     var self = this, done = false;
     function res(v) { if (done) return; done = true; resolveWith(self, v); }
@@ -55,7 +55,7 @@
     for (var i = 0; i < hs.length; i++) schedule(p, hs[i]);
   }
   function resolveWith(p, x) {
-    if (x === p) { settle(p, 2, new TypeError('Promise tidak boleh menyelesaikan dirinya sendiri')); return; }
+    if (x === p) { settle(p, 2, new TypeError('A Promise cannot resolve itself')); return; }
     if (x !== null && (typeof x === 'object' || typeof x === 'function')) {
       var then;
       try { then = x.then; } catch (e) { settle(p, 2, e); return; }
@@ -125,9 +125,9 @@
   SyncPromise.any = function (list) {
     return new SyncPromise(function (resolve, reject) {
       var items = Array.prototype.slice.call(list), errs = [], left = items.length;
-      if (!left) { reject(new Error('Semua Promise ditolak')); return; }
+      if (!left) { reject(new Error('All Promises were rejected')); return; }
       items.forEach(function (it, i) {
-        SyncPromise.resolve(it).then(resolve, function (e) { errs[i] = e; if (--left === 0) reject(new Error('Semua Promise ditolak')); });
+        SyncPromise.resolve(it).then(resolve, function (e) { errs[i] = e; if (--left === 0) reject(new Error('All Promises were rejected')); });
       });
     });
   };
@@ -139,7 +139,7 @@
     return id;
   };
   global.clearTimeout = function (id) { timers = timers.filter(function (t) { return t.id !== id; }); };
-  global.setInterval = function () { return 0; }; // tidak didukung
+  global.setInterval = function () { return 0; }; // not supported
   global.clearInterval = function () {};
   global.queueMicrotask = function (fn) { enqueue(fn); };
 
@@ -249,7 +249,7 @@
   TextEncoder.prototype.encode = function (s) { return utf8Encode(String(s === undefined ? '' : s)); };
   global.TextDecoder = TextDecoder; global.TextEncoder = TextEncoder;
 
-  // ---------------------------------------------------------------- Buffer (secukupnya)
+  // ---------------------------------------------------------------- Buffer (minimal)
   function Buffer() {}
   Buffer.from = function (v, enc) {
     var u8;
@@ -385,7 +385,7 @@
     url = String(url).trim();
     var parts = parseAbs(url);
     if (!parts) {
-      if (base === undefined) throw new TypeError('URL tidak valid: ' + url);
+      if (base === undefined) throw new TypeError('Invalid URL: ' + url);
       var b = base instanceof URL ? base : new URL(base);
       var rest = url.replace(/[\t\n\r]/g, '');
       var q = null, h = '';
@@ -394,7 +394,7 @@
       parts = { protocol: b.protocol, username: b.username, password: b.password, hostname: b.hostname, port: b.port, hasAuth: true, hash: h === '#' ? '' : h };
       if (rest.indexOf('//') === 0) {
         var again = parseAbs(b.protocol + rest + (q || ''));
-        if (!again) throw new TypeError('URL tidak valid: ' + url);
+        if (!again) throw new TypeError('Invalid URL: ' + url);
         parts = again; parts.hash = h === '#' ? '' : h;
       } else if (rest === '') {
         parts.pathname = b.pathname; parts.search = q === null ? b.search : (q === '?' ? '' : q);
@@ -542,7 +542,7 @@
   }
   global.fetch = fetch; global.Response = Response;
 
-  // ---------------------------------------------------------------- localStorage sederhana
+  // ---------------------------------------------------------------- simple localStorage
   function makeStorage(kind) {
     var mem = {};
     return {
@@ -558,7 +558,7 @@
   global.localStorage = makeStorage('local');
   global.sessionStorage = makeStorage('session');
 
-  // ---------------------------------------------------------------- registry modul + pemanggil plugin
+  // ---------------------------------------------------------------- module registry + plugin caller
   var registry = {};
   function normName(n) {
     if (registry[n]) return n;
@@ -571,7 +571,7 @@
   function requireFn(name) {
     var key = normName(name);
     if (registry[key] !== undefined) return registry[key];
-    throw new Error('Modul tidak tersedia di runtime: ' + name);
+    throw new Error('Module not available in runtime: ' + name);
   }
   var plugin = null;
   function errInfo(e) {
@@ -586,22 +586,22 @@
       var module = { exports: {} };
       (new Function('require', 'module', 'exports', code))(requireFn, module, module.exports);
       var inst = module.exports && module.exports['default'] !== undefined ? module.exports['default'] : module.exports;
-      if (!inst || typeof inst.popularNovels !== 'function') throw new Error('Berkas bukan plugin yang valid');
+      if (!inst || typeof inst.popularNovels !== 'function') throw new Error('File is not a valid plugin');
       plugin = inst;
       return JSON.stringify({ id: inst.id, name: inst.name, site: inst.site, version: inst.version, hasFilters: inst.filters !== undefined });
     },
-    // Menjalankan metode plugin lalu menunggu sampai selesai (semua Promise sinkron).
+    // Runs a plugin method and waits until it settles (all Promises are synchronous).
     invoke: function (method, argsJson) {
       var out = null;
       try {
-        if (!plugin || typeof plugin[method] !== 'function') throw new Error('Metode tidak ada: ' + method);
+        if (!plugin || typeof plugin[method] !== 'function') throw new Error('No such method: ' + method);
         var args = argsJson ? JSON.parse(argsJson) : [];
         SyncPromise.resolve(plugin[method].apply(plugin, args)).then(
           function (v) { out = { ok: true, value: v === undefined ? null : v }; },
           function (e) { out = { ok: false, error: errInfo(e) }; });
         drain();
       } catch (e) { return JSON.stringify({ ok: false, error: errInfo(e) }); }
-      if (out === null) return JSON.stringify({ ok: false, error: { name: 'Error', message: 'Plugin tidak selesai (menunggu sesuatu yang tidak pernah selesai)' } });
+      if (out === null) return JSON.stringify({ ok: false, error: { name: 'Error', message: 'Plugin did not finish (waiting for something that never completes)' } });
       try { return JSON.stringify(out); } catch (e) { return JSON.stringify({ ok: false, error: errInfo(e) }); }
     },
     filters: function () { return plugin && plugin.filters !== undefined ? JSON.stringify(plugin.filters) : 'null'; },

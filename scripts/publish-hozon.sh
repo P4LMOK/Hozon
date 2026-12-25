@@ -1,8 +1,8 @@
 #!/bin/bash
-# MOD HOZON: salinan scripts/publish-plugins.sh (hanya mode satu branch) + langkah runtime.
-# Branch hasil build bernama "dist" (bukan plugins/v<versi> seperti upstream).
-# Perbedaan dari upstream: setelah `npm run build:manifest`, menjalankan scripts/build-runtime.mjs
-# yang menulis .dist/runtime.js (ikut ter-commit karena seluruh .dist di-add).
+# MOD HOZON: copy of scripts/publish-plugins.sh (single-branch mode only) plus the runtime step.
+# The build branch is named "dist" (not plugins/v<version> as upstream).
+# Difference from upstream: after `npm run build:manifest` it runs scripts/build-runtime.mjs,
+# which writes .dist/runtime.js (committed because the whole .dist folder is added).
 
 if [ -z "$GITHUB_STEP_SUMMARY" ]; then
     GITHUB_STEP_SUMMARY="/dev/stdout"
@@ -12,7 +12,7 @@ current=`git rev-parse --abbrev-ref HEAD`
 version=`node -e "console.log(require('./package.json').version);"`
 dist="dist"
 
-echo "Publishing plugins: $current -> $dist (versi paket $version)"
+echo "Publishing plugins: $current -> $dist (package version $version)"
 
 exists=`git show-ref refs/heads/$dist`
 
@@ -43,9 +43,9 @@ if [ ! -d ".dist" ] || [ -z "$(ls -A .dist)" ]; then
     exit 1
 fi
 
-# MOD HOZON: bangun runtime plugin (tidak pernah menggagalkan publikasi)
+# MOD HOZON: build the plugin runtime (never fails the publish)
 echo "Building Hozon runtime..."
-node scripts/build-runtime.mjs 2>> $GITHUB_STEP_SUMMARY || echo "⚠️ build-runtime gagal (diabaikan)"
+node scripts/build-runtime.mjs 2>> $GITHUB_STEP_SUMMARY || echo "⚠️ build-runtime failed (ignored)"
 
 # Copy plugins to legacy path (.js/src/plugins) for backward compatibility
 echo "Copying .js/plugins -> .js/src/plugins"

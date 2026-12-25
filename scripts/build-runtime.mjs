@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 /*
- * MOD HOZON: membangun .dist/runtime.js
+ * MOD HOZON: builds .dist/runtime.js
  * ------------------------------------------------------------------
- * Satu berkas JS mandiri yang dimuat aplikasi (LN-mihon, QuickJS) SEBELUM plugin:
- *   - shim fetch/URL/Headers/TextDecoder/Buffer/Promise sinkron (scripts/hozon-prelude.js)
- *   - pustaka bersama plugin (src/libs/*, src/types/*) yang dibundel dari sumber asli
- *   - pustaka pihak ketiga yang dipakai plugin: cheerio, htmlparser2, domhandler, dayjs, urlencode
- * Plugin tetap berkas hasil kompilasi biasa (.js/plugins/**), tidak diubah.
- * Setelah itu semua plugin hasil kompilasi dicoba dimuat di mesin JS Node (tanpa jaringan)
- * dan hasilnya ditulis ke .dist/runtime-report.json (plugin mana yang tidak bisa dimuat).
- * Skrip ini TIDAK PERNAH membuat publikasi gagal: galat hanya dilaporkan di ringkasan.
- * Dijalankan oleh scripts/publish-hozon.sh setelah `npm run build:manifest`.
+ * One self-contained JS file that the app (LN-mihon, QuickJS) loads BEFORE any plugin:
+ *   - shims for fetch/URL/Headers/TextDecoder/Buffer/synchronous Promise (scripts/hozon-prelude.js)
+ *   - the shared plugin libraries (src/libs/*, src/types/*) bundled from source
+ *   - the third-party libraries plugins use: cheerio, htmlparser2, domhandler, dayjs, urlencode
+ * Plugins stay ordinary compiled files (.js/plugins/**) and are not modified.
+ * Afterwards every compiled plugin is loaded in a clean Node JS context (no network) and the result is
+ * written to .dist/runtime-report.json (which plugins fail to load).
+ * This script NEVER fails the publish: problems are only reported in the job summary.
+ * Run by scripts/publish-hozon.sh after `npm run build:manifest`.
  */
 import * as esbuild from 'esbuild';
 import fs from 'node:fs/promises';
@@ -30,7 +30,7 @@ const PRELUDE = path.join(ROOT, 'scripts', 'hozon-prelude.js');
 const RUNTIME_API_VERSION = 1;
 const requireFromRoot = createRequire(path.join(ROOT, 'package.json'));
 
-// paket pihak ketiga yang disediakan runtime. cjs = diekspor sebagai fungsi (bukan namespace).
+// Third-party packages provided by the runtime. cjs = exported as a function (not a namespace).
 const PACKAGES = [
   { name: 'cheerio', cjs: false },
   { name: 'htmlparser2', cjs: false },
@@ -61,7 +61,7 @@ function stubProtobuf() {
       build.onResolve({ filter: /^protobufjs(\/.*)?$/ }, () => ({ path: 'protobufjs', namespace: 'hozon-stub' }));
       build.onLoad({ filter: /.*/, namespace: 'hozon-stub' }, () => ({
         loader: 'js',
-        contents: 'export function parse(){ throw new Error("protobuf tidak didukung di LN-mihon"); } export default {};',
+        contents: 'export function parse(){ throw new Error("protobuf is not supported in LN-mihon"); } export default {};',
       }));
     },
   };
@@ -69,16 +69,16 @@ function stubProtobuf() {
 
 
 /**
- * Menandai sumber 18+ di indeks (.dist/plugins.json dan .dist/plugins.min.json) dengan "nsfw": true,
- * berdasarkan daftar id di scripts/nsfw.json (berkas JSON: ["id1", "id2", ...]).
- * Aplikasi menyembunyikan sumber bertanda nsfw secara bawaan.
+ * Marks 18+ sources in the index (.dist/plugins.json and .dist/plugins.min.json) with "nsfw": true,
+ * based on the list of ids in scripts/nsfw.json (a JSON file: ["id1", "id2", ...]).
+ * The app hides sources marked nsfw by default.
  */
 async function tagNsfw() {
   let ids;
   try {
     ids = new Set(JSON.parse(await fs.readFile(path.join(ROOT, 'scripts', 'nsfw.json'), 'utf8')).map(x => (typeof x === 'string' ? x : x.id)));
   } catch {
-    log('- ℹ️ scripts/nsfw.json tidak ada atau tidak terbaca; tidak ada penanda 18+');
+    log('- ℹ️ scripts/nsfw.json is missing or unreadable; no 18+ markers');
     return;
   }
   let tagged = 0;
@@ -95,10 +95,10 @@ async function tagNsfw() {
       await fs.writeFile(target, JSON.stringify(list, null, indent) + (indent ? '\n' : ''));
       tagged = Math.max(tagged, count);
     } catch (e) {
-      log(`- ⚠️ gagal menandai 18+ di ${file}: ${e && e.message}`);
+      log(`- ⚠️ failed to mark 18+ in ${file}: ${e && e.message}`);
     }
   }
-  log(`- Penanda 18+ di indeks: ${tagged} sumber` + (unknown.size ? ` (id tidak ditemukan: ${[...unknown].join(', ')})` : ''));
+  log(`- 18+ markers in the index: ${tagged} sources` + (unknown.size ? ` (ids not found: ${[...unknown].join(', ')})` : ''));
 }
 
 async function main() {
@@ -106,8 +106,8 @@ async function main() {
   await tagNsfw();
   const compiledFiles = await walk(COMPILED);
 
-  // 1) pindai require() di semua plugin hasil kompilasi
-  const required = new Map(); // nama -> jumlah plugin
+  // 1) scan require() calls in every compiled plugin
+  const required = new Map(); // name -> number of plugins
   const sources = new Map();
   for (const f of compiledFiles) {
     const code = await fs.readFile(f, 'utf8');
@@ -117,7 +117,7 @@ async function main() {
     for (const n of seen) required.set(n, (required.get(n) || 0) + 1);
   }
 
-  // 2) daftar modul yang disediakan
+  // 2) modules the runtime provides
   const entries = []; // {key, spec, cjs}
   const libFiles = (await fs.readdir(SRC_LIBS).catch(() => [])).filter(n => n.endsWith('.ts'));
   for (const n of libFiles) {
@@ -133,7 +133,7 @@ async function main() {
     try { requireFromRoot.resolve(p.name); entries.push({ key: p.name, spec: p.name, cjs: p.cjs }); }
     catch { missingPkgs.push(p.name); }
   }
-  // subpath dayjs/plugin/* yang dipakai plugin
+  // dayjs/plugin/* subpaths used by plugins
   for (const n of required.keys()) {
     if (/^dayjs\/plugin\//.test(n)) {
       try { requireFromRoot.resolve(n); entries.push({ key: n, spec: n, cjs: true }); } catch { /* dilaporkan di bawah */ }
@@ -150,7 +150,7 @@ async function main() {
     .map(([name, plugins]) => ({ name, plugins }))
     .sort((a, b) => b.plugins - a.plugins);
 
-  // 3) susun berkas masuk dan bundel dengan esbuild
+  // 3) build the entry file and bundle it with esbuild
   let entryJs = `import ${JSON.stringify(PRELUDE)};\n`;
   entries.forEach((e, i) => { entryJs += `import * as m${i} from ${JSON.stringify(e.spec)};\n`; });
   entryJs += 'globalThis.__hozon.register({\n';
@@ -167,7 +167,7 @@ async function main() {
       bundle: true,
       platform: 'browser',
       format: 'iife',
-      target: 'es2016', // menurunkan async/await ke generator yang memakai Promise global (sinkron)
+      target: 'es2016', // lowers async/await to generators that use the global (synchronous) Promise
       write: false,
       minify: true,
       legalComments: 'none',
@@ -182,17 +182,17 @@ async function main() {
     runtimeCode = result.outputFiles[0].text;
   } catch (e) {
     const msgs = (e.errors || []).slice(0, 15).map(x => `- ${x.text} (${x.location ? x.location.file + ':' + x.location.line : '?'})`);
-    const text = `Gagal membundel runtime:\n${msgs.join('\n') || String(e)}`;
+    const text = `Failed to bundle the runtime:\n${msgs.join('\n') || String(e)}`;
     await fs.writeFile(path.join(DIST, 'runtime-error.txt'), text + '\n');
-    log(`## Runtime Hozon\n❌ ${text}`);
+    log(`## Hozon runtime\n❌ ${text}`);
     return;
   }
 
   const sha256 = crypto.createHash('sha256').update(runtimeCode).digest('hex');
   await fs.writeFile(path.join(DIST, 'runtime.js'), runtimeCode);
 
-  // 4) uji muat semua plugin di mesin JS bersih (tanpa jaringan)
-  const host = { fetch: () => JSON.stringify({ error: 'uji muat: tanpa jaringan' }), bodyText: () => '', bodyBase64: () => '', decode: () => '', log() {}, sleep() {} };
+  // 4) try loading every plugin in a clean JS engine (no network)
+  const host = { fetch: () => JSON.stringify({ error: 'load test: no network' }), bodyText: () => '', bodyBase64: () => '', decode: () => '', log() {}, sleep() {} };
   const failures = [];
   let loaded = 0;
   let ctx;
@@ -200,7 +200,7 @@ async function main() {
     ctx = vm.createContext({ __host: host, Date });
     vm.runInContext(runtimeCode, ctx, { filename: 'runtime.js', timeout: 20000 });
   } catch (e) {
-    failures.push({ file: 'runtime.js', error: 'runtime tidak bisa dijalankan: ' + (e && e.message) });
+    failures.push({ file: 'runtime.js', error: 'runtime cannot run: ' + (e && e.message) });
     ctx = null;
   }
   if (ctx) {
@@ -230,13 +230,13 @@ async function main() {
     JSON.stringify({ plugins: sources.size, loaded, failedToLoad: failures, unsupportedRequires: unsupported, missingPackages: missingPkgs }, null, 2) + '\n',
   );
 
-  log('## Runtime Hozon');
-  log(`- runtime.js: ${(meta.size / 1024).toFixed(0)} KB, modul: ${meta.modules.length}`);
-  log(`- Plugin yang bisa dimuat tanpa jaringan: ${loaded} / ${sources.size}`);
-  if (missingPkgs.length) log(`- ⚠️ Paket tidak terpasang (dilewati): ${missingPkgs.join(', ')}`);
-  if (unsupported.length) log(`- ⚠️ require() tidak tersedia: ${unsupported.slice(0, 15).map(u => `${u.name} (${u.plugins})`).join(', ')}`);
+  log('## Hozon runtime');
+  log(`- runtime.js: ${(meta.size / 1024).toFixed(0)} KB, modules: ${meta.modules.length}`);
+  log(`- Plugins that load without network: ${loaded} / ${sources.size}`);
+  if (missingPkgs.length) log(`- ⚠️ Packages not installed (skipped): ${missingPkgs.join(', ')}`);
+  if (unsupported.length) log(`- ⚠️ require() not available: ${unsupported.slice(0, 15).map(u => `${u.name} (${u.plugins})`).join(', ')}`);
   for (const f of failures.slice(0, 20)) log(`- ❌ ${f.file}: ${f.error}`);
-  if (failures.length > 20) log(`- ... dan ${failures.length - 20} lagi (lihat .dist/runtime-report.json)`);
+  if (failures.length > 20) log(`- ... and ${failures.length - 20} more (see .dist/runtime-report.json)`);
 }
 
-main().catch(e => { log(`❌ build-runtime.mjs gagal: ${e && e.stack ? e.stack : e}`); }).finally(() => { process.exitCode = 0; });
+main().catch(e => { log(`❌ build-runtime.mjs failed: ${e && e.stack ? e.stack : e}`); }).finally(() => { process.exitCode = 0; });
