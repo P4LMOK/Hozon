@@ -33,7 +33,7 @@ jobs:
         with:
           node-version: '24'
 
-      # MOD HOZON: tanpa --omit=dev karena esbuild/cheerio/dayjs/htmlparser2 ada di devDependencies
+      # MOD HOZON: no --omit=dev because esbuild/cheerio/dayjs/htmlparser2 live in devDependencies
       - name: Install Dependencies
         run: npm ci --ignore-scripts
 
@@ -42,6 +42,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
 
-      - name: Publish plugins dan runtime ke branch dist (tanpa Artifacts)
+      - name: Publish plugins and runtime to the dist branch (no Artifacts)
         run: bash ./scripts/publish-hozon.sh 2>> $GITHUB_STEP_SUMMARY
         shell: bash

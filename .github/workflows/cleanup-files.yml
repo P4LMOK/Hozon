@@ -1,10 +1,10 @@
-name: Bersihkan berkas sekali pakai
+name: One-time file cleanup
 
 on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "true = hanya tampilkan daftar, false = hapus, uji build, lalu push jika lolos"
+        description: "true = only list the files, false = delete, test the build, then push if it passes"
         required: true
         default: "true"
 
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   cleanup:
-    name: Hapus berkas upstream yang tidak dipakai
+    name: Remove unused upstream files
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -25,27 +25,30 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Susun daftar hapus
+      - name: Build the delete list
         run: |
           : > /tmp/delete.txt
-          # folder pengelola upstream (berkas workflow tidak boleh diubah oleh token bawaan, jadi dikecualikan)
+          # upstream maintenance folders (workflow files cannot be changed by the default token, so they are excluded)
           git ls-files .github | grep -v '^\.github/workflows/' >> /tmp/delete.txt || true
           git ls-files .husky >> /tmp/delete.txt || true
-          # berkas akar: antarmuka pengembang (vite/react), alat lint/format, panduan kontributor, pnpm
+          # root files: developer UI (vite/react), lint/format tools, contributor guides, pnpm
           for f in CONTRIBUTING.md CODE_OF_CONDUCT.md AGENTS.md CODING_STANDARDS.md .env.template .prettierignore .prettierrc.js eslint.config.js index.html pnpm-lock.yaml pnpm-workspace.yaml vite.config.ts proxy.ts webviewProxy.ts cdpClient.ts components.json; do
             if git ls-files --error-unmatch "$f" > /dev/null 2>&1; then echo "$f" >> /tmp/delete.txt; fi
           done
-          # skrip uji, skrip publikasi lama, dan alat bantu yang tidak dipakai publikasi Hozon
+          # test scripts, the old publish scripts and helper tools the Hozon publish does not use
           git ls-files scripts | grep -E '^scripts/(.*\.test\.js|publish-plugins\.ps1|publish-plugins\.sh|test-royalroad\.js|check-plugin-sites\.js|download-plugin-icons\.js|copy-legacy-plugin-path\.js)$' >> /tmp/delete.txt || true
-          # src: simpan hanya libs dan types (dipakai build); sisanya antarmuka pengembang
-          git ls-files src | grep -Ev '^src/(libs|types)/' >> /tmp/delete.txt || true
+          # src: keep libs, lib and types, plus any src/<name> that a build script or config refers to
+          EXTRA=$(grep -rhoE 'src/[A-Za-z0-9_.-]+' scripts plugins/multisrc/*.js package.json tsconfig.production.json 2>/dev/null | sed 's#^src/##' | sort -u | grep -vE '^(libs|lib|types)$' | sed 's/\./\\./g' | paste -sd'|' - || true)
+          KEEP="libs|lib|types${EXTRA:+|$EXTRA}"
+          echo "Keeping these src entries: $KEEP"
+          git ls-files src | grep -Ev "^src/($KEEP)(/|$)" >> /tmp/delete.txt || true
           sort -u /tmp/delete.txt -o /tmp/delete.txt
-          echo "Berkas yang masuk daftar hapus: $(wc -l < /tmp/delete.txt)"
+          echo "Files on the delete list: $(wc -l < /tmp/delete.txt)"
           head -300 /tmp/delete.txt
-          if [ "$(wc -l < /tmp/delete.txt)" -gt 300 ]; then echo "... dan $(( $(wc -l < /tmp/delete.txt) - 300 )) lagi"; fi
+          if [ "$(wc -l < /tmp/delete.txt)" -gt 300 ]; then echo "... and $(( $(wc -l < /tmp/delete.txt) - 300 )) more"; fi
         shell: bash
 
-      - name: Hapus lalu uji build (hanya jika dry_run = false)
+      - name: Delete, then test the build (only when dry_run = false)
         if: github.event.inputs.dry_run == 'false'
         run: |
           set -e
@@ -56,15 +59,15 @@ jobs:
           npx tsc --project tsconfig.production.json || true
           npm run build:manifest
           node scripts/build-runtime.mjs
-          node -e "const r=JSON.parse(require('fs').readFileSync('.dist/runtime-report.json','utf8')); console.log('plugin', r.plugins, 'dimuat', r.loaded); if (r.plugins < 350 || r.loaded < r.plugins) { console.error('UJI BUILD GAGAL: jumlah plugin atau yang dimuat kurang'); process.exit(1); }"
+          node -e "const r=JSON.parse(require('fs').readFileSync('.dist/runtime-report.json','utf8')); console.log('plugins', r.plugins, 'loaded', r.loaded); if (r.plugins < 350 || r.loaded < r.plugins) { console.error('BUILD TEST FAILED: too few plugins or too few loaded'); process.exit(1); }"
         shell: bash
 
-      - name: Commit dan push (hanya jika uji build lolos)
+      - name: Commit and push (only if the build test passed)
         if: github.event.inputs.dry_run == 'false'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git commit -q -m "chore: hapus berkas upstream yang tidak dipakai"
+          git commit -q -m "chore: remove unused upstream files"
           git push origin HEAD
-          echo "SELESAI: berkas dihapus dan di-push. Jalankan Publish Hozon secara manual."
+          echo "DONE: files removed and pushed. Run Publish Hozon manually."
         shell: bash
