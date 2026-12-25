@@ -1,0 +1,26 @@
+{
+  "name": "hozon-runtime",
+  "apiVersion": 1,
+  "file": "runtime.js",
+  "size": 858452,
+  "sha256": "e6a90ab923b8e93a0586c0d68c579406e59f4896573d76f4b5397477a4562cdb",
+  "builtAt": "2026-12-25T03:11:25.091Z",
+  "modules": [
+    "@libs/aes",
+    "@libs/fetch",
+    "@libs/filterInputs",
+    "@libs/isAbsoluteUrl",
+    "@libs/novelStatus",
+    "@libs/pluginError",
+    "@libs/storage",
+    "types/constants",
+    "types/filters",
+    "types/plugin",
+    "types/types",
+    "cheerio",
+    "htmlparser2",
+    "domhandler",
+    "dayjs",
+    "urlencode"
+  ]
+}
